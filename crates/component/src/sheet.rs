@@ -166,7 +166,7 @@ impl RenderOnce for Sheet {
             bottom: frame_insets.bottom.max(safe_insets.bottom),
             left: frame_insets.left.max(safe_insets.left),
         };
-        let size = window.viewport_size()
+        let size = gpui_base::usable_viewport_size(window, cx)
             - gpui::size(
                 frame_insets.left + frame_insets.right,
                 frame_insets.top + frame_insets.bottom,
