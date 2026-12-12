@@ -66,6 +66,8 @@ where
     padding_outer: f32,
     max_band_width: Pixels,
     min_length: f32,
+    /// See [`BarChart::max_value`].
+    max_value: Option<V>,
     id: ElementId,
     accessibility_label: Option<SharedString>,
     interactive: bool,
@@ -115,6 +117,7 @@ where
             padding_outer: 0.2,
             max_band_width: px(MAX_BAND_WIDTH),
             min_length: 0.,
+            max_value: None,
             id: caller_id(),
             accessibility_label: None,
             interactive: true,
@@ -491,6 +494,16 @@ where
         self
     }
 
+    /// Extend the value axis to at least `max`.
+    ///
+    /// Charts overlaid on one another (stacked bars drawn as one chart per
+    /// cumulative layer) must share one value domain, or each scales to its
+    /// own maximum and the composition misleads.
+    pub fn max_value(mut self, max: V) -> Self {
+        self.max_value = Some(max);
+        self
+    }
+
     /// The band scale (matching `paint`): spans the height for horizontal bars, the width
     /// otherwise. Shared by `tooltip_state` and `tooltip`.
     fn band_scale(&self, bounds: Bounds<Pixels>) -> Option<ScaleBand<B>> {
@@ -667,12 +680,18 @@ where
         self.band_count.unwrap_or(0).max(self.data.len())
     }
 
-    /// The data plus zero, widened outward to round tick steps (d3 `nice`).
+    /// The data plus zero and [`Self::max_value`], widened outward to round
+    /// tick steps (d3 `nice`).
     fn nice_value_extent(&self, value_fn: &dyn Fn(&T) -> V) -> (f32, f32) {
-        let (lo, hi) = self.data.iter().fold((0.0_f32, 0.0_f32), |(lo, hi), v| {
-            let f = value_fn(v).to_f32().unwrap_or(0.);
-            (lo.min(f), hi.max(f))
-        });
+        let (lo, hi) = self
+            .data
+            .iter()
+            .map(|v| value_fn(v))
+            .chain(self.max_value)
+            .fold((0.0_f32, 0.0_f32), |(lo, hi), v| {
+                let f = v.to_f32().unwrap_or(0.);
+                (lo.min(f), hi.max(f))
+            });
         nice_extent(lo, hi, self.value_tick_count)
     }
 
@@ -1461,6 +1480,34 @@ mod tests {
 
         // Labels spread over every band, so they stay put as the data grows.
         assert_eq!(money.band_count(12).band_slots(), 12);
+    }
+
+    #[test]
+    fn max_value_extends_the_value_domain() {
+        use super::BarChart;
+
+        let chart = BarChart::new([10., 20.])
+            .band(|v| format!("{v}"))
+            .value(|v| *v)
+            .value_tick_count(3)
+            .max_value(40.);
+        assert_eq!(chart.value_tick_labels(), vec!["40", "20", "0"]);
+
+        // An all-zero series still gets an axis to draw on.
+        let zeros = BarChart::new([0., 0.])
+            .band(|v| format!("{v}"))
+            .value(|v| *v)
+            .value_tick_count(3)
+            .max_value(1.);
+        assert_eq!(zeros.value_tick_labels(), vec!["1", "0.5", "0"]);
+
+        // A maximum below the data leaves the data's domain alone.
+        let below = BarChart::new([10., 20.])
+            .band(|v| format!("{v}"))
+            .value(|v| *v)
+            .value_tick_count(3)
+            .max_value(5.);
+        assert_eq!(below.value_tick_labels(), vec!["20", "10", "0"]);
     }
 
     #[test]
