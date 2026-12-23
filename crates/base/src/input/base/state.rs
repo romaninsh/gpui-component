@@ -1309,6 +1309,9 @@ impl<M: InputModeKind> InputBaseState<M> {
         // The action may have been queued before editability or text size changed.
         if self.is_editable() && self.exposes_full_accessibility_text() {
             self.replace_all(value.to_string(), window, cx);
+            // As in a native field: what is typed next follows the new text.
+            let end = self.text.len();
+            self.set_selected_range(end..end, cx);
         }
     }
 
